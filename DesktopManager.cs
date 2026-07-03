@@ -85,12 +85,11 @@ namespace DesktopOrganizer
         private readonly string desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
         private readonly string dbFile = Path.Combine(Application.StartupPath, "fileFirstTime.json");
         private FileSystemWatcher? watcher;
-        private Dictionary<string, DateTime> firstTimeDict = new();  // ✅ 修复CS8618：初始化字段
+        private Dictionary<string, DateTime> firstTimeDict = new();
         private bool disposed = false;
 
         public DesktopManager()
         {
-            // ✅ 修复1：在构造函数中初始化 watcher
             watcher = new FileSystemWatcher();
             LoadDatabase();
         }
@@ -196,7 +195,12 @@ namespace DesktopOrganizer
                 Guid iidFolderView = typeof(IFolderView).GUID;
                 desktopFolder.CreateViewObject(IntPtr.Zero, ref iidFolderView, out IntPtr ptr);
                 Marshal.ReleaseComObject(desktopFolder);
-                return (IFolderView?)Marshal.GetObjectForIUnknown(ptr);
+                
+                if (ptr == IntPtr.Zero)
+                    return null;
+                
+                object? obj = Marshal.GetObjectForIUnknown(ptr);
+                return obj as IFolderView;
             }
             catch (Exception ex)
             {
@@ -207,6 +211,7 @@ namespace DesktopOrganizer
 
         public void Organize()
         {
+            // ✅ 修复CS8600：使用可空类型
             IFolderView? folderView = null;
             IEnumIDList? enumList = null;
             IShellFolder? desktopFolder = null;
@@ -236,14 +241,20 @@ namespace DesktopOrganizer
                 }
 
                 desktopFolder.EnumObjects(IntPtr.Zero, 0, out IntPtr enumPtr);
-                enumList = (IEnumIDList?)Marshal.GetObjectForIUnknown(enumPtr);
-                if (enumList == null)
+                if (enumPtr == IntPtr.Zero)
                 {
                     MessageBox.Show("获取文件夹枚举器失败", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
 
-                // ✅ 修复2：正确处理 COM 接口返回值
+                object? enumObj = Marshal.GetObjectForIUnknown(enumPtr);
+                enumList = enumObj as IEnumIDList;
+                if (enumList == null)
+                {
+                    MessageBox.Show("文件夹枚举器转换失败", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
                 IntPtr pidl = IntPtr.Zero;
                 uint fetched = 0;
                 int hr = enumList.Next(1, out pidl, out fetched);
@@ -294,7 +305,6 @@ namespace DesktopOrganizer
                     while (occupiedCells.Contains((colIdx, rowIdx)))
                     {
                         colIdx++;
-                        // ✅ 修复CS8602：检查Screen.PrimaryScreen是否为null
                         int screenWidth = Screen.PrimaryScreen?.WorkingArea.Width ?? 1920;
                         if (colIdx * spacingX > screenWidth)
                         {
@@ -328,7 +338,6 @@ namespace DesktopOrganizer
             }
             finally
             {
-                // ✅ 修复3：确保释放所有 COM 对象
                 if (folderView != null)
                 {
                     try { Marshal.ReleaseComObject(folderView); }
@@ -347,13 +356,13 @@ namespace DesktopOrganizer
             }
         }
 
+        // ✅ 修复：只需改 string 为 string?
         private string StrRetToPath(STRRET strret, IntPtr pidl)
         {
             try
             {
                 if (strret.uType == 0)  // STRRET_WSTR
                 {
-                    // ✅ 修复CS8600：使用null合并
                     string? result = Marshal.PtrToStringUni(strret.pOleStr);
                     CoTaskMemFree(strret.pOleStr);
                     return result ?? "";
@@ -395,7 +404,6 @@ namespace DesktopOrganizer
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern bool SHGetPathFromIDListW(IntPtr pidl, System.Text.StringBuilder pszPath, int cchPath);
 
-        // ✅ 修复5：完整实现 IDisposable 模式
         public void Dispose()
         {
             Dispose(true);
