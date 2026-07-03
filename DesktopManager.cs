@@ -84,8 +84,8 @@ namespace DesktopOrganizer
 
         private readonly string desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
         private readonly string dbFile = Path.Combine(Application.StartupPath, "fileFirstTime.json");
-        private FileSystemWatcher watcher;
-        private Dictionary<string, DateTime> firstTimeDict;
+        private FileSystemWatcher? watcher;
+        private Dictionary<string, DateTime> firstTimeDict = new();  // ✅ 修复CS8618：初始化字段
         private bool disposed = false;
 
         public DesktopManager()
@@ -188,20 +188,28 @@ namespace DesktopOrganizer
             }
         }
 
-        private IFolderView GetDesktopFolderView()
+        private IFolderView? GetDesktopFolderView()
         {
-            SHGetDesktopFolder(out IShellFolder desktopFolder);
-            Guid iidFolderView = typeof(IFolderView).GUID;
-            desktopFolder.CreateViewObject(IntPtr.Zero, ref iidFolderView, out IntPtr ptr);
-            Marshal.ReleaseComObject(desktopFolder);
-            return (IFolderView)Marshal.GetObjectForIUnknown(ptr);
+            try
+            {
+                SHGetDesktopFolder(out IShellFolder desktopFolder);
+                Guid iidFolderView = typeof(IFolderView).GUID;
+                desktopFolder.CreateViewObject(IntPtr.Zero, ref iidFolderView, out IntPtr ptr);
+                Marshal.ReleaseComObject(desktopFolder);
+                return (IFolderView?)Marshal.GetObjectForIUnknown(ptr);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"GetDesktopFolderView 异常：{ex.Message}");
+                return null;
+            }
         }
 
         public void Organize()
         {
-            IFolderView folderView = null;
-            IEnumIDList enumList = null;
-            IShellFolder desktopFolder = null;
+            IFolderView? folderView = null;
+            IEnumIDList? enumList = null;
+            IShellFolder? desktopFolder = null;
 
             try
             {
@@ -211,12 +219,29 @@ namespace DesktopOrganizer
                 if (spacingY <= 0) spacingY = 75;
 
                 folderView = GetDesktopFolderView();
+                if (folderView == null)
+                {
+                    MessageBox.Show("获取桌面文件夹视图失败", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
                 folderView.ItemCount(0, out int itemCount);
 
                 var allItems = new List<(IntPtr pidl, string path, Point pt)>();
                 SHGetDesktopFolder(out desktopFolder);
+                if (desktopFolder == null)
+                {
+                    MessageBox.Show("获取桌面文件夹失败", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
                 desktopFolder.EnumObjects(IntPtr.Zero, 0, out IntPtr enumPtr);
-                enumList = (IEnumIDList)Marshal.GetObjectForIUnknown(enumPtr);
+                enumList = (IEnumIDList?)Marshal.GetObjectForIUnknown(enumPtr);
+                if (enumList == null)
+                {
+                    MessageBox.Show("获取文件夹枚举器失败", "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
 
                 // ✅ 修复2：正确处理 COM 接口返回值
                 IntPtr pidl = IntPtr.Zero;
@@ -269,7 +294,9 @@ namespace DesktopOrganizer
                     while (occupiedCells.Contains((colIdx, rowIdx)))
                     {
                         colIdx++;
-                        if (colIdx * spacingX > Screen.PrimaryScreen.WorkingArea.Width)
+                        // ✅ 修复CS8602：检查Screen.PrimaryScreen是否为null
+                        int screenWidth = Screen.PrimaryScreen?.WorkingArea.Width ?? 1920;
+                        if (colIdx * spacingX > screenWidth)
                         {
                             colIdx = 0;
                             rowIdx++;
@@ -326,8 +353,8 @@ namespace DesktopOrganizer
             {
                 if (strret.uType == 0)  // STRRET_WSTR
                 {
-                    string result = Marshal.PtrToStringUni(strret.pOleStr);
-                    // ✅ 修复4：释放 COM 分配的内存
+                    // ✅ 修复CS8600：使用null合并
+                    string? result = Marshal.PtrToStringUni(strret.pOleStr);
                     CoTaskMemFree(strret.pOleStr);
                     return result ?? "";
                 }
